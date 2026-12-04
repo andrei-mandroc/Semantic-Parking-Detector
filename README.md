@@ -9,7 +9,7 @@ The project uses a pretrained YOLO model for vehicle detection and computer visi
 
 The goal is to develop, improve, and evaluate parking occupancy detection algorithms using image processing and AI techniques.
 
-> **Project status:** Initial implementation. Vehicle detection is available using YOLO. Parking occupancy detection requires parking-space coordinates to be configured for the input image.
+> **Project status:** INT-01 implemented. The application predicts parking occupancy using YOLO detections and parking geometry from PKLot XML or a manual JSON configuration. Dataset evaluation and threshold calibration are separate next steps.
 
 ---
 
@@ -305,16 +305,38 @@ The terminal displays the number of detected vehicles and, if parking spaces are
 .\.venv\Scripts\python.exe main.py --image data/samples/parking.jpg --model yolo11n.pt --config configs/parking_spaces.json --threshold 0.15
 ```
 
+### Predict occupancy from PKLot XML (INT-01)
+
+Use a matching image/XML pair from the local dataset:
+
+```powershell
+.\.venv\Scripts\python.exe main.py --image data/raw/PKLot/UFPR05/Cloudy/2013-04-14/2013-04-14_06_40_00.jpg --xml data/raw/PKLot/UFPR05/Cloudy/2013-04-14/2013-04-14_06_40_00.xml --model yolo11n.pt --conf 0.25 --threshold 0.15
+```
+
+The saved image shows predicted `FREE`/`OCCUPIED` labels, vehicle boxes, and parking
+polygons. The terminal prints vehicle and occupied/free space counts. XML occupancy
+labels are discarded by the geometry loader and never passed to prediction.
+
+`--xml` and `--config` cannot be supplied together. With neither option, the app
+uses `configs/parking_spaces.json` as before. Image and XML filenames must have
+the same stem. All polygons and boxes use the original image coordinates;
+out-of-bounds polygons are rejected. PKLot XML does not declare image dimensions,
+so these checks cannot prove that a same-named XML belongs to the correct camera.
+
 Available arguments:
 
 | Argument | Description |
 |---|---|
 | `--image` | Input image path (required) |
 | `--model` | YOLO model weights |
-| `--config` | Parking-space configuration file |
+| `--xml` | Matching PKLot XML; geometry is used for prediction |
+| `--config` | Manual parking-space JSON; mutually exclusive with `--xml` |
+| `--conf` | YOLO confidence threshold in `(0, 1]` (default `0.25`) |
 | `--threshold` | Minimum polygon coverage ratio for occupied classification |
+| `--output` | Output image path; defaults to `outputs/<image>_annotated.jpg` |
 
-The default occupancy threshold is `0.15` (15%).
+The default occupancy threshold is `0.15` (15%); it is separate from YOLO's
+confidence threshold. The output path must differ from the input image.
 
 > Without configured parking polygons, the application performs vehicle detection only.
 
@@ -409,7 +431,26 @@ Large boxes and vehicles between spaces can produce incorrect associations.
 Oblique views, occlusions, and vehicles missed by the detector can also cause
 errors. The default threshold is a starting value, not a validated optimum.
 
-Future versions should load the parking-space coordinates automatically from PKLot annotations.
+`--xml` loads parking-space coordinates automatically from PKLot annotations.
+
+### Shared prediction pipeline
+
+`src/pipeline.py` keeps geometry loading and prediction reusable by the CLI and
+the future dataset evaluator:
+
+```python
+from src.pipeline import load_parking_spaces, predict_occupancy
+
+spaces = load_parking_spaces(image.shape[:2], xml_path=xml_path)
+vehicles, statuses = predict_occupancy(image, spaces, detector, threshold=0.15)
+```
+
+The caller creates the detector once and can reuse it for multiple images.
+It only needs `predict(image) -> list[tuple[int, int, int, int]]` in original
+image coordinates, so model improvements can remain in `src/detection/`.
+Rendering and evaluation stay outside prediction. An evaluator can obtain
+`spaces, ground_truth` directly from `parse_annotation`, pass only `spaces`
+to `predict_occupancy`, then compare `statuses` with `ground_truth` separately.
 
 ---
 
@@ -493,6 +534,16 @@ Run a specific test file:
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/test_occupancy.py
 ```
+
+Run the INT-01 integration tests:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_pipeline.py
+```
+
+These tests use a simulated detector with real XML/JSON loading, geometry
+classification, rendering, and image saving. They require no downloaded weights
+or GPU. Real-model validation on 10–20 PKLot images belongs to INT-02.
 
 Additional unit tests should be implemented as the project evolves.
 
