@@ -9,7 +9,7 @@ The project uses a pretrained YOLO model for vehicle detection and computer visi
 
 The goal is to develop, improve, and evaluate parking occupancy detection algorithms using image processing and AI techniques.
 
-> **Project status:** INT-01 implemented. The application predicts parking occupancy using YOLO detections and parking geometry from PKLot XML or a manual JSON configuration. Dataset evaluation and threshold calibration are separate next steps.
+> **Project status:** INT-01 implemented; INT-02 validated on all 106 local training images. The application predicts parking occupancy using YOLO detections and PKLot XML or manual JSON geometry. A local visual review compares predictions with reference labels. Dataset evaluation and threshold calibration are separate next steps.
 
 ---
 
@@ -349,6 +349,22 @@ To visualize the parking-space polygons from a matching image and XML file witho
 ```
 
 Use `--mode ground-truth` to display the XML occupancy labels in green (free) and red (occupied). This view is for checking annotations and does not show AI predictions. Both modes save an image in `outputs/`.
+
+### Real-image validation and visual review (INT-02)
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.validate_subset --manifest configs/int02_sample_manifest.csv --limit 0 --output-dir outputs/int02_review
+Start-Process .\outputs\int02_review\review.html
+```
+
+This runs the shared predictor on a fixed 20-image training sample and exports
+an interactive local HTML review, original/geometry/prediction/reference images,
+JSON diagnostics, and CSV checks. The model loads once; image errors are reported
+without losing the rest of the batch. The review works directly from disk.
+Use `--limit 0` with the full default manifest to process the entire training
+split; test is reserved for final evaluation. See the [step-by-step testing guide
+and observed limitations](docs/int02_validation.md) for reproduction commands,
+real-run results, model comparison, and proposed improvements.
 
 ---
 
