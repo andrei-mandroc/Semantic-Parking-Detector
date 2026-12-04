@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>INT-02 · Parking review</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #f3f5f4; color: #172f29; font: 15px/1.5 system-ui, sans-serif; }
+main { max-width: 1540px; margin: auto; padding: 28px; }
+header { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
+h1 { margin: 0; font-size: 30px; letter-spacing: -.8px; }
+h2 { font-size: 17px; margin: 0 0 12px; overflow-wrap: anywhere; }
+p { margin: 8px 0 16px; }
+.muted { color: #52665f; }
+.stats { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0; }
+.stat { min-width: 130px; background: white; border: 1px solid #d5dfda; border-radius: 10px; padding: 12px 18px; }
+.stat strong { font-size: 26px; display: block; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0; }
+select, button { font: inherit; border: 1px solid #bccdc5; border-radius: 7px; background: white; color: inherit; padding: 8px 12px; }
+button { cursor: pointer; }
+button:hover { background: #e5eee9; }
+button:disabled { opacity: .4; cursor: default; }
+#pair { flex: 1; min-width: 240px; }
+.panel { background: white; border: 1px solid #d5dfda; border-radius: 12px; padding: 18px; }
+.views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.views.single { grid-template-columns: 1fr; }
+figure { margin: 0; min-width: 0; }
+figcaption { font-weight: 650; margin-bottom: 8px; }
+img { display: block; width: 100%; height: auto; border-radius: 6px; background: #edf1ef; }
+a { color: #17684d; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; margin: 12px 0; }
+.legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--color); }
+#error { color: #9c2923; white-space: pre-wrap; }
+#diagnostics { overflow-wrap: anywhere; }
+details { margin-top: 16px; }
+summary { cursor: pointer; }
+pre { overflow: auto; white-space: pre-wrap; }
+footer { margin-top: 18px; color: #52665f; font-size: 13px; }
+@media (max-width: 900px) { main { padding: 16px; } .views { grid-template-columns: 1fr; } header { display: block; } }
+</style>
+</head>
+<body>
+<main>
+  <header><div><h1>Parking review</h1><p class="muted">INT-02 · Real-image integration checks</p></div><div><a href="report.json">Full JSON</a> · <a href="checks.csv">Checks CSV</a> · <a href="selected_manifest.csv">Selected pairs</a></div></header>
+  <p id="settings" class="muted"></p>
+  <div id="stats" class="stats"></div>
+  <div class="toolbar">
+    <label for="filter">Show</label><select id="filter"><option value="all">All pairs</option><option value="disagreements">Prediction disagreements</option><option value="error">Processing errors</option><option value="unknown">Unknown labels</option></select>
+    <button id="previous">← Previous</button><select id="pair" aria-label="Image pair"></select><button id="next">Next →</button>
+  </div>
+  <section class="panel">
+    <h2 id="filename"></h2>
+    <p id="diagnostics"></p><p id="error" role="alert"></p>
+    <div class="toolbar"><label for="mode">View</label><select id="mode"><option value="compare">Prediction / ground truth</option><option value="prediction">Prediction</option><option value="original">Original</option><option value="geometry">Geometry only</option><option value="ground_truth">Ground truth</option></select><span class="muted">Click an image to inspect its full resolution.</span></div>
+    <div class="legend"><span style="--color:#00b400">Free</span><span style="--color:#ff0000">Occupied</span><span style="--color:#00b4ff">Vehicle box</span><span style="--color:#a0a0a0">Unknown reference label</span></div>
+    <div id="views" class="views"></div>
+    <details><summary>IDs and per-image diagnostic details</summary><pre id="details"></pre></details>
+  </section>
+  <footer>Reference labels are used only for review, after prediction. Disagreements are diagnostic, not final test metrics. Use ← / → to navigate images. This local report needs no server or internet connection.</footer>
+</main>
+<script id="report-data" type="application/json">__REPORT_JSON__</script>
+<script>
+const report = JSON.parse(document.getElementById('report-data').textContent);
+const $ = id => document.getElementById(id);
+const records = report.records;
+let visible = records;
+const meta = report.metadata || {};
+$('settings').textContent = `Model: ${meta.model || 'unknown'} · YOLO conf: ${meta.conf} · Coverage threshold: ${meta.threshold} · imgsz: ${meta.imgsz || 'default'} · Device: ${meta.device || 'auto'} · Split: ${meta.split || 'train'}`;
+for (const [label, value] of [['Pairs', report.summary.total_images], ['Processed', report.summary.successful_images], ['Errors', report.summary.failed_images], ['With disagreements', report.summary.images_with_disagreements], ['Unknown labels', report.summary.unknown_labels]]) {
+  const stat = document.createElement('div'); stat.className = 'stat';
+  const strong = document.createElement('strong'); strong.textContent = value;
+  stat.append(strong, document.createTextNode(label)); $('stats').append(stat);
+}
+const titles = {original: 'Original image', geometry: 'Geometry only · no occupancy labels', prediction: 'Predicted occupancy + vehicle boxes', ground_truth: 'Ground truth · reference labels'};
+function render() {
+  const index = $('pair').selectedIndex;
+  const record = visible[index];
+  $('previous').disabled = index <= 0; $('next').disabled = index < 0 || index >= visible.length - 1;
+  $('views').replaceChildren(); $('details').textContent = ''; $('error').textContent = ''; $('diagnostics').textContent = '';
+  if (!record) { $('filename').textContent = 'No pairs match this filter.'; return; }
+  $('filename').textContent = record.image_path;
+  $('error').textContent = record.error || '';
+  $('diagnostics').textContent = record.status === 'ok' ? `${record.width} × ${record.height} · ${record.vehicle_count} vehicles · ${record.occupied_count}/${record.space_count} predicted occupied · ${record.false_positive_ids.length} false occupied · ${record.false_negative_ids.length} missed occupied · ${record.prediction_ms} ms prediction` : 'Processing failed; inspect the error and JSON details.';
+  $('details').textContent = JSON.stringify({false_occupied_ids: record.false_positive_ids, missed_occupied_ids: record.false_negative_ids, unknown_label_ids: record.unknown_label_ids, warnings: record.warnings, boxes: record.boxes, predicted: record.predicted, ground_truth: record.ground_truth}, null, 2);
+  const modes = $('mode').value === 'compare' ? ['prediction', 'ground_truth'] : [$('mode').value];
+  $('views').classList.toggle('single', modes.length === 1);
+  if (record.status !== 'ok') return;
+  for (const mode of modes) {
+    const figure = document.createElement('figure');
+    const caption = document.createElement('figcaption'); caption.textContent = titles[mode];
+    const link = document.createElement('a'); link.href = record.views[mode]; link.target = '_blank'; link.rel = 'noopener';
+    const img = document.createElement('img'); img.src = record.views[mode]; img.alt = titles[mode];
+    link.append(img); figure.append(caption, link); $('views').append(figure);
+  }
+}
+function filter() {
+  const kind = $('filter').value;
+  visible = records.filter(record => kind === 'all' || (kind === 'error' && record.status !== 'ok') || (kind === 'unknown' && record.unknown_label_ids.length) || (kind === 'disagreements' && record.status === 'ok' && (record.false_positive_ids.length || record.false_negative_ids.length)));
+  $('pair').replaceChildren();
+  visible.forEach((record, i) => { const option = document.createElement('option'); option.value = i; option.textContent = `${i + 1}/${visible.length} · ${record.image_path}`; $('pair').append(option); });
+  render();
+}
+function move(delta) { const i = $('pair').selectedIndex + delta; if (i >= 0 && i < visible.length) { $('pair').selectedIndex = i; render(); } }
+$('filter').addEventListener('change', filter); $('pair').addEventListener('change', render); $('mode').addEventListener('change', render);
+$('previous').addEventListener('click', () => move(-1)); $('next').addEventListener('click', () => move(1));
+document.addEventListener('keydown', event => { if (['SELECT', 'INPUT', 'TEXTAREA'].includes(event.target.tagName)) return; if (event.key === 'ArrowLeft') move(-1); if (event.key === 'ArrowRight') move(1); });
+filter();
+</script>
+</body>
+</html>

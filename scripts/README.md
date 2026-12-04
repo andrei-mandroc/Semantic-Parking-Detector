@@ -10,6 +10,7 @@ Utility and experiment scripts for the Semantic Parking Detector.
 | `scripts/detect_batch.py` | Batch vehicle detection on directories or manifests (Task AI-03) | `python scripts/detect_batch.py --source data/samples --save-images` |
 | `scripts/compare_detectors.py` | Benchmark and compare multiple YOLO configurations (Task AI-04) | `python scripts/compare_detectors.py --source data/samples --save-images` |
 | `scripts/test_segmentation.py` | Instance segmentation test for vehicle contours (Task AI-05) | `python scripts/test_segmentation.py --image data/samples/sample_bus.jpg` |
+| `scripts/validate_subset.py` | Real PKLot integration checks and local visual review (INT-02) | `python -m scripts.validate_subset --limit 20 --output-dir outputs/int02_review` |
 
 ## Options for `test_detection.py`
 
