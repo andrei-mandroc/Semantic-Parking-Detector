@@ -366,6 +366,26 @@ split; test is reserved for final evaluation. See the [step-by-step testing guid
 and observed limitations](docs/int02_validation.md) for reproduction commands,
 real-run results, model comparison, and proposed improvements.
 
+### Desktop test bench
+
+```powershell
+.\.venv\Scripts\python.exe gui.py
+```
+
+Select an image, XML annotation, and local YOLO weights; configure confidence,
+occupancy threshold, inference size, and device; then click **Run prediction**.
+The desktop app runs inference in the background and provides original,
+geometry, prediction, and reference tabs, preview zoom, a per-space comparison
+table, and full-resolution prediction/JSON export. Rounded panels, threshold
+sliders, and result cards make common testing actions available in one view.
+The table starts collapsed; **Expand scene**, mouse-wheel zoom up to 400%, and
+drag-to-pan make parking spots easier to inspect. Translucent occupancy colors
+and centered IDs keep the overlay readable; vehicle boxes are optional.
+The interface uses CustomTkinter; install the updated `requirements.txt` when
+upgrading. A matching sibling XML is selected automatically when browsing an
+image. See the [GUI guide](docs/gui.md)
+for setup, model selection, controls, and testing.
+
 ---
 
 ## 8. Parking Space Configuration

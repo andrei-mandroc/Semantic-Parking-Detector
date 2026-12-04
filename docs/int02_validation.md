@@ -75,8 +75,9 @@ To inspect a colleague's improved model on the same pairs, rerun the sample
 command with `--model models/<new-weights>.pt` and a different `--output-dir`.
 Keep the manifest, confidence, image size, and occupancy threshold fixed when
 isolating the model's effect. Use validation, not test, for parameter selection.
-This interface reviews generated runs; model execution and parameters are still
-controlled by the CLI.
+This HTML interface reviews generated runs. For interactive image/XML/model
+selection, editable parameters, background inference, and saving results, use
+the [desktop test bench](gui.md): `python gui.py`.
 
 ## Recorded real run — December 4, 2026
 
@@ -156,5 +157,6 @@ on the 106-image training run.
 1. EVAL-01: an occupancy evaluator with aggregated metrics and camera/weather/split reports.
 2. EVAL-02: baseline versus center, parameter selection on validation, final fixed test run.
 3. Broader PKLot data: more capture days, cameras, and weather conditions.
-4. Optional interactive runner: image/XML selection, parameter inputs, background inference,
-   and comparison of saved model runs, reusing the shared pipeline and this review UI.
+4. Optional desktop UI extensions: compare saved model runs and inspect individual
+   selected spots. Image/XML/model selection and background inference are already
+   available in the [desktop test bench](gui.md).
