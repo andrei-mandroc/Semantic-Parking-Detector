@@ -2,45 +2,60 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
 
 import cv2
 
 from src.detection.yolo_detector import VehicleDetector
-from src.parking.occupancy import classify_spaces
+from src.pipeline import load_parking_spaces, predict_occupancy
 from src.visualization.render import render_parking_result
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Semantic Parking Detector starter")
+    parser = argparse.ArgumentParser(description="Detect vehicles and predict parking occupancy")
     parser.add_argument("--image", type=Path, required=True, help="Path to a parking-lot image")
-    parser.add_argument("--config", type=Path, default=Path("configs/parking_spaces.json"))
+    geometry = parser.add_mutually_exclusive_group()
+    geometry.add_argument("--xml", type=Path, help="Matching PKLot XML annotation")
+    geometry.add_argument(
+        "--config", type=Path,
+        help="Parking geometry JSON (default without --xml: configs/parking_spaces.json)",
+    )
     parser.add_argument("--model", default="yolo11n.pt", help="Ultralytics pretrained weights")
+    parser.add_argument("--conf", type=float, default=0.25, help="YOLO confidence threshold in (0, 1]")
     parser.add_argument("--threshold", type=float, default=0.15, help="Minimum spot area covered by detections")
+    parser.add_argument("--output", type=Path, help="Output image (default: outputs/<image>_annotated.jpg)")
     args = parser.parse_args()
 
     if not args.image.is_file():
         parser.error(f"Image not found: {args.image}")
-    if not args.config.is_file():
-        parser.error(f"Config not found: {args.config}")
+    if not 0 < args.conf <= 1:
+        parser.error("Confidence threshold must be in (0, 1]")
+    if not 0 < args.threshold <= 1:
+        parser.error("threshold must be in (0, 1]")
+    if args.xml is not None and args.image.stem != args.xml.stem:
+        parser.error("Image and annotation filenames do not match")
+
+    output = args.output or Path("outputs") / f"{args.image.stem}_annotated.jpg"
+    if output.resolve() == args.image.resolve():
+        parser.error("Output path must differ from the input image")
 
     image = cv2.imread(str(args.image))
     if image is None:
         parser.error(f"Image cannot be read: {args.image}")
-    config = json.loads(args.config.read_text(encoding="utf-8"))
-    spaces = config.get("spaces", [])
-    if spaces and (image.shape[1], image.shape[0]) != (config["image_width"], config["image_height"]):
-        parser.error("Image dimensions differ from slot configuration; adjust the polygons first")
-
-    vehicles = VehicleDetector(args.model).predict(image)
-    statuses = classify_spaces(image.shape[:2], spaces, vehicles, threshold=args.threshold)
-    annotated = render_parking_result(image, spaces, statuses, vehicles)
-
-    output_dir = Path("outputs")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / f"{args.image.stem}_annotated.jpg"
-    cv2.imwrite(str(output), annotated)
+    config_path = None if args.xml is not None else (args.config or Path("configs/parking_spaces.json"))
+    try:
+        spaces = load_parking_spaces(
+            image.shape[:2], xml_path=args.xml, config_path=config_path,
+        )
+        detector = VehicleDetector(args.model, conf=args.conf)
+        vehicles, statuses = predict_occupancy(image, spaces, detector, args.threshold)
+        annotated = render_parking_result(image, spaces, statuses, vehicles)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if not cv2.imwrite(str(output), annotated):
+            parser.error(f"Could not save output image: {output}")
+    except (OSError, ParseError, ValueError, TypeError, KeyError, cv2.error) as error:
+        parser.error(str(error))
 
     print(f"Vehicles detected: {len(vehicles)}")
     if spaces:
