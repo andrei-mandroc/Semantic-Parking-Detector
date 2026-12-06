@@ -1,13 +1,13 @@
 """Reproducible INT-02 checks and visual artifacts for real PKLot pairs."""
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 import time
 import warnings
 
 import cv2
 
+from src.data.manifest import dataset_path, read_manifest, select_manifest_rows
 from src.data.pklot_parser import parse_annotation
 from src.pipeline import Detector, predict_occupancy
 from src.visualization.annotations import render_annotations
@@ -20,33 +20,8 @@ def select_validation_rows(
     """Select evenly spaced pairs; limit=0 selects the whole non-test split."""
     if split not in {"train", "validation"}:
         raise ValueError("INT-02 uses train or validation; keep test for final evaluation")
-    if limit < 0:
-        raise ValueError("limit must be nonnegative (0 selects the whole split)")
-    with Path(manifest_path).open(newline="", encoding="utf-8-sig") as source:
-        reader = csv.DictReader(source)
-        if not {"image_path", "xml_path", "split"} <= set(reader.fieldnames or []):
-            raise ValueError("Manifest requires image_path, xml_path, and split columns")
-        rows = [row for row in reader if row["split"] == split]
-    if not rows:
-        raise ValueError(f"Manifest has no pairs in split: {split}")
-    if any(not row["image_path"] or not row["xml_path"] for row in rows):
-        raise ValueError("Manifest image and XML paths must be nonempty")
-    if len({row["image_path"] for row in rows}) != len(rows):
-        raise ValueError("Manifest contains duplicate images in the selected split")
-    rows.sort(key=lambda row: row["image_path"])
-    if limit and limit < len(rows):
-        indices = [index * (len(rows) - 1) // (limit - 1) for index in range(limit)] if limit > 1 else [0]
-        rows = [rows[index] for index in indices]
-    return rows
-
-
-def _dataset_path(root: Path, relative_path: str) -> Path:
-    path = (root / relative_path).resolve()
-    if Path(relative_path).is_absolute() or not path.is_relative_to(root):
-        raise ValueError(f"Manifest paths must be relative to dataset root: {relative_path}")
-    if not path.is_file():
-        raise FileNotFoundError(f"Dataset file not found: {path}")
-    return path
+    rows = read_manifest(manifest_path, ("image_path", "xml_path", "split"))
+    return select_manifest_rows(rows, split, limit)
 
 
 def run_validation(
@@ -84,8 +59,8 @@ def run_validation(
             "unknown_label_ids": [],
         }
         try:
-            image_path = _dataset_path(root, row["image_path"])
-            xml_path = _dataset_path(root, row["xml_path"])
+            image_path = dataset_path(root, row["image_path"])
+            xml_path = dataset_path(root, row["xml_path"])
             if image_path.stem != xml_path.stem:
                 raise ValueError("Image and annotation filenames do not match")
             image = cv2.imread(str(image_path))

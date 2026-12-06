@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import random
 import re
 import warnings
@@ -23,6 +24,41 @@ MANIFEST_FIELDS = (
     "manifest_version", "image_path", "xml_path", "file_name", "camera", "weather",
     "date", "session", "split",
 )
+
+
+def read_manifest(path: str | Path, required: tuple[str, ...]) -> list[dict[str, str]]:
+    with Path(path).open(newline="", encoding="utf-8-sig") as source:
+        reader = csv.DictReader(source)
+        if not set(required) <= set(reader.fieldnames or []):
+            raise ValueError(f"Manifest requires {', '.join(required)} columns")
+        return list(reader)
+
+
+def select_manifest_rows(rows: list[dict[str, str]], split: str, limit: int) -> list[dict[str, str]]:
+    """Select evenly spaced pairs in sorted path order; zero selects the whole split."""
+    if limit < 0:
+        raise ValueError("limit must be nonnegative (0 selects the whole split)")
+    selected = [row for row in rows if row["split"] == split]
+    if not selected:
+        raise ValueError(f"Manifest has no pairs in split: {split}")
+    if any(not row["image_path"] or not row["xml_path"] for row in selected):
+        raise ValueError("Manifest image and XML paths must be nonempty")
+    if len({row["image_path"] for row in selected}) != len(selected):
+        raise ValueError("Manifest contains duplicate images in the selected split")
+    selected.sort(key=lambda row: row["image_path"])
+    if 0 < limit < len(selected):
+        indices = [index * (len(selected) - 1) // (limit - 1) for index in range(limit)] if limit > 1 else [0]
+        selected = [selected[index] for index in indices]
+    return selected
+
+
+def dataset_path(root: Path, relative_path: str) -> Path:
+    path = (root / relative_path).resolve()
+    if Path(relative_path).is_absolute() or not path.is_relative_to(root):
+        raise ValueError(f"Manifest paths must be relative to dataset root: {relative_path}")
+    if not path.is_file():
+        raise FileNotFoundError(f"Dataset file not found: {path}")
+    return path
 
 
 def _metadata(path: Path, dataset_root: Path, camera: str | None, weather: str | None) -> tuple[str, str, str, str]:

@@ -58,17 +58,7 @@ def load_parking_spaces(
     return spaces
 
 
-def predict_occupancy(
-    image: np.ndarray,
-    spaces: list[dict],
-    detector: Detector,
-    threshold: float = 0.15,
-) -> tuple[list[tuple[int, int, int, int]], dict[str, bool]]:
-    """Return (vehicle boxes, predicted occupancy) without reference labels.
-
-    The caller owns the detector and may reuse it across images. Rendering and
-    evaluation are separate so batch consumers can reuse the same prediction.
-    """
+def _validate_image(image: np.ndarray) -> None:
     if (
         not isinstance(image, np.ndarray)
         or image.ndim != 3
@@ -76,9 +66,25 @@ def predict_occupancy(
         or image.size == 0
     ):
         raise ValueError("Image must be a nonempty array with three BGR channels")
+
+
+def detect_vehicles(image: np.ndarray, detector: Detector) -> list[tuple[int, int, int, int]]:
+    """Run the shared vehicle detection step once for an image."""
+    _validate_image(image)
+    return detector.predict(image)
+
+
+def predict_occupancy(
+    image: np.ndarray,
+    spaces: list[dict],
+    detector: Detector,
+    threshold: float = 0.15,
+) -> tuple[list[tuple[int, int, int, int]], dict[str, bool]]:
+    """Return (vehicle boxes, predicted occupancy) without reference labels."""
     if not 0 < threshold <= 1:
+        _validate_image(image)
         raise ValueError("threshold must be in (0, 1]")
 
-    vehicles = detector.predict(image)
+    vehicles = detect_vehicles(image, detector)
     statuses = classify_spaces(image.shape[:2], spaces, vehicles, threshold=threshold)
     return vehicles, statuses

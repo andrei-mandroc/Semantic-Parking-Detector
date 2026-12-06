@@ -11,6 +11,7 @@ Utility and experiment scripts for the Semantic Parking Detector.
 | `scripts/compare_detectors.py` | Benchmark and compare multiple YOLO configurations (Task AI-04) | `python scripts/compare_detectors.py --source data/samples --save-images` |
 | `scripts/test_segmentation.py` | Instance segmentation test for vehicle contours (Task AI-05) | `python scripts/test_segmentation.py --image data/samples/sample_bus.jpg` |
 | `scripts/validate_subset.py` | Real PKLot integration checks and local visual review (INT-02) | `python -m scripts.validate_subset --limit 20 --output-dir outputs/int02_review` |
+| `scripts/evaluate_dataset.py` | PKLot occupancy metrics, validation calibration, and final test ([EVAL-01 and EVAL-02](../docs/evaluation.md)) | `python -m scripts.evaluate_dataset --split validation --limit 5 --output-dir outputs/eval_baseline` |
 
 ## Options for `test_detection.py`
 
