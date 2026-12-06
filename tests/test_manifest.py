@@ -98,22 +98,30 @@ def test_missing_root_is_rejected(tmp_path: Path):
 
 
 def test_local_pklot_days_have_valid_manifest_and_disjoint_splits():
-    root = Path(__file__).resolve().parents[1] / "data" / "raw" / "PKLot"
-    if not root.is_dir():
+    raw = Path(__file__).resolve().parents[1] / "data" / "raw" / "PKLot"
+    expected_days = {"2013-04-12": 18, "2013-04-13": 106, "2013-04-14": 56}
+    roots = (raw, raw / "PKLot", raw / "PKLot" / "PKLot")
+    cloudy = next((root / "UFPR05" / "Cloudy" for root in roots
+                   if all((root / "UFPR05" / "Cloudy" / day).is_dir() for day in expected_days)), None)
+    if cloudy is None:
         pytest.skip("Local PKLot subset is unavailable")
 
-    rows, report = build_manifest(root)
+    rows = []
+    missing_labels = 0
+    for day, count in expected_days.items():
+        day_rows, report = build_manifest(cloudy / day, camera="UFPR05", weather="cloudy")
+        assert report["valid_pairs"] == len(day_rows) == count
+        assert report["by_date"] == {day: count}
+        assert report["by_camera"] == {"UFPR05": count}
+        assert report["by_weather"] == {"cloudy": count}
+        assert not report["invalid_pairs"]
+        assert not report["images_without_xml"]
+        assert not report["xml_without_images"]
+        missing_labels += report["spaces_without_valid_labels"]
+        rows.extend(day_rows)
 
-    expected_days = {"2013-04-12": 18, "2013-04-13": 106, "2013-04-14": 56}
-    assert len(rows) >= sum(expected_days.values())
-    assert report["valid_pairs"] == len(rows)
-    assert all(report["by_date"][day] == count for day, count in expected_days.items())
-    assert report["by_camera"] == {"UFPR05": len(rows)}
-    assert report["by_weather"] == {"cloudy": len(rows)}
-    assert all(report["by_split"].values())
-    for day in report["by_date"]:
-        assert len({row["split"] for row in rows if row["date"] == day}) == 1
-    assert report["spaces_without_valid_labels"] == 9
-    assert not report["invalid_pairs"]
-    assert not report["images_without_xml"]
-    assert not report["xml_without_images"]
+    assert missing_labels == 9
+    assigned = assign_splits(rows)
+    splits = [{row["split"] for row in assigned if row["date"] == day} for day in expected_days]
+    assert all(len(split) == 1 for split in splits)
+    assert set.union(*splits) == {"train", "validation", "test"}
