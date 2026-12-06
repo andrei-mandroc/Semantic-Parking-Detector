@@ -16,7 +16,7 @@ baseline-ului pe 5 imagini de validare:
 
 Calibrează pe întregul split `validation`, cu rezoluția de inferență pe care
 vrei să o evaluezi. Exemplul folosește setările detectorului din INT-02.
-Pentru setarea curentă din GUI, folosește `--imgsz 1280` la calibrare.
+Pentru rezoluția implicită din GUI, folosește `--imgsz 1920` la calibrare.
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.evaluate_dataset --calibrate --model models/yolo11n.pt --conf 0.25 --imgsz 640 --device cpu --output-dir outputs/eval_validation
@@ -88,3 +88,47 @@ camera UFPR05, vreme înnorată, într-o singură zi de test.
 `2013-04-14_09_40_04.jpg` are patru locuri libere marcate ca ocupate
 (5, 16, 20 și 32), iar `2013-04-14_10_50_05.jpg` are un loc ocupat
 marcat ca liber (29).
+
+## Validare extinsă pe trei camere
+
+Manifestul [eval_expanded_validation.csv](../configs/eval_expanded_validation.csv)
+conține 216 imagini din 24 de zile distincte, cu 24 de imagini pentru fiecare
+combinație cameră–vreme. Pentru fiecare combinație am ales trei sesiuni și am
+eșantionat opt cadre la intervale regulate în ordinea fișierelor. Zilele din
+manifestul inițial au fost excluse. Pentru UFPR04 pe vreme înnorată, am
+înlocuit sesiunea din 28 decembrie 2012, cu contururi incomplete, cu cea din
+27 decembrie 2012.
+
+Toate configurațiile folosesc aceleași cadre, greutățile `yolo11n.pt` și CPU.
+Sunt 12.066 observații de ocupare evaluate și 30 excluse din cauza etichetelor
+lipsă sau invalide. Tabelul arată regula cu cel mai mare F1 pentru fiecare
+configurație a detectorului.
+
+| Dimensiune YOLO | Încredere | Regulă | FP | FN | F1 ocupat pe validation |
+|---:|---:|---|---:|---:|---:|
+| 640 | 0.25 | Overlap 0.10 | 146 | 3.724 | 56,04% |
+| 1280 | 0.25 | Overlap 0.30 | 30 | 2.545 | 73,90% |
+| 1280 | 0.15 | Centru | 2 | 2.056 | 80,07% |
+| 1920 | 0.15 | Centru | 2 | 682 | 94,15% |
+
+Configurația selectată este `imgsz=1920`, `conf=0.15` și regula centrului.
+Are 94,33% acuratețe pe validare și un timp mediu de predicție de aproximativ
+203 ms pe imagine pe CPU. F1 pe cameră este 86,88% pentru PUCPR, 99,83% pentru
+UFPR04 și 99,67% pentru UFPR05. Pe vreme înnorată este 95,20%, pe ploaie
+92,89%, iar pe vreme însorită 94,41%.
+
+GUI-ul pornește la `1920` și folosește regula de acoperire a poligonului.
+Scorul de 94,15% F1 folosește regula centrului și pragul de încredere `0.15`
+din benchmark.
+
+PUCPR concentrează 666 dintre cele 682 de locuri ocupate ratate. În
+`PUCPR/Sunny/2012-11-20/2012-11-20_10_24_40.jpg`, regula centrului ratează
+77 de locuri ocupate. Pentru a confirma configurația, următoarea evaluare
+finală trebuie să folosească zile care lipsesc din ambele manifeste.
+
+Pentru a reproduce calibrarea, folosește un director de ieșire nou și
+repetă comanda pentru fiecare pereche de dimensiune și încredere din tabel:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.evaluate_dataset --dataset-root data/raw/PKLot/PKLot/PKLot --manifest configs/eval_expanded_validation.csv --calibrate --imgsz 1920 --conf 0.15 --output-dir outputs/eval_expanded_repro
+```

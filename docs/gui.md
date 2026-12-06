@@ -27,7 +27,7 @@ Tkinter/Tcl support must also be present in the Python installation.
    `(0, 1]`. They control different decisions: vehicle filtering and the amount
    of a parking polygon covered by the union of detected vehicle boxes. Use the
    sliders for quick changes or enter an exact number in their value fields.
-5. Set **inference size** (default `1280`) and **device** (`cpu` by default).
+5. Set **inference size** (default `1920`) and **device** (`cpu` by default).
    `auto` lets Ultralytics select a device; a GPU index such as `0` requires
    suitable hardware and a compatible PyTorch installation.
 6. Click **Run prediction**. Importing AI libraries, model loading, image parsing,
