@@ -179,7 +179,7 @@ class ParkingApp:
         self.model_path = tk.StringVar(value=str(PROJECT_ROOT / "models" / "yolo11n.pt"))
         self.conf = tk.StringVar(value="0.25")
         self.threshold = tk.StringVar(value="0.15")
-        self.imgsz = tk.StringVar(value="640")
+        self.imgsz = tk.StringVar(value="1280")
         self.device = tk.StringVar(value="cpu")
         self.zoom = tk.StringVar(value="Fit to window")
         self.status = tk.StringVar(value="Ready. Choose a PKLot image; a matching XML is selected automatically when available.")
