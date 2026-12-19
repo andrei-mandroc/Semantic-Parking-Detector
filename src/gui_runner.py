@@ -23,9 +23,10 @@ class RunSettings:
     xml_path: Path
     model_path: Path
     conf: float = 0.25
-    threshold: float = 0.15
+    threshold: float | None = 0.15
     imgsz: int = 640
     device: str = "cpu"
+    method: str = "overlap"
 
     def validate(self) -> None:
         for label, path in (
@@ -37,8 +38,12 @@ class RunSettings:
             raise ValueError("Image and annotation filenames do not match")
         if not 0 < self.conf <= 1:
             raise ValueError("YOLO confidence must be in (0, 1]")
-        if not 0 < self.threshold <= 1:
+        if self.method not in {"overlap", "center"}:
+            raise ValueError("Choose overlap or center for the occupancy rule")
+        if self.method == "overlap" and (self.threshold is None or not 0 < self.threshold <= 1):
             raise ValueError("Occupancy threshold must be in (0, 1]")
+        if self.method == "center" and self.threshold is not None:
+            raise ValueError("Center rule does not use a coverage threshold")
         if isinstance(self.imgsz, bool) or not isinstance(self.imgsz, int) or self.imgsz <= 0:
             raise ValueError("Inference size must be a positive integer")
         if not self.device.strip():
@@ -100,7 +105,9 @@ class ParkingRunner:
             )
             self._detector = detector
             self._detector_key = detector_key
-        vehicles, statuses = predict_occupancy(image, spaces, self._detector, settings.threshold)
+        vehicles, statuses = predict_occupancy(
+            image, spaces, self._detector, settings.threshold, settings.method,
+        )
         views = {
             "Prediction": render_occupancy_overlay(image, spaces, statuses, vehicles),
             "Original": image,

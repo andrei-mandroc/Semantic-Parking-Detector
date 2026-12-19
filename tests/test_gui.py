@@ -95,6 +95,24 @@ def test_input_changes_invalidate_result_and_export(app):
     assert all(preview.image is None for preview in app.previews.values())
 
 
+def test_gui_rule_choice_changes_prediction_and_disables_unused_threshold(app):
+    app.runner._factory.return_value.predict.return_value = [(20, 10, 65, 31)]
+    app.method.set("overlap")
+    app.threshold.set("0.1")
+    app._run()
+    _finish_worker(app)
+    assert app.result.statuses == {"1": True, "2": True}
+
+    app.method.set("center")
+    assert app.result is None
+    assert all(control.cget("state") == "disabled" for control in app.coverage_controls)
+    app._run()
+    _finish_worker(app)
+    assert app.result.statuses == {"1": True, "2": False}
+    assert app.result.settings.threshold is None
+    assert app.result.settings.method == "center"
+
+
 def test_worker_failure_restores_controls_and_allows_retry(app):
     original_run = app.runner.run
     app.runner.run = Mock(side_effect=RuntimeError("Model failed"))

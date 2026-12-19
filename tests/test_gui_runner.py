@@ -53,6 +53,21 @@ def test_runner_reuses_detector_when_only_coverage_changes(settings, factory):
     assert second.statuses["1"] is False
 
 
+def test_runner_reuses_detector_when_switching_to_center(settings, factory, tmp_path):
+    runner = ParkingRunner(factory)
+    factory.return_value.predict.return_value = [(20, 10, 65, 31)]
+    overlap = runner.run(replace(settings, threshold=0.1))
+    center = runner.run(replace(settings, method="center", threshold=None))
+
+    assert overlap.statuses == {"1": True, "2": True}
+    assert center.statuses == {"1": True, "2": False}
+    factory.assert_called_once()
+    _, metadata = save_prediction(center, tmp_path / "center.png")
+    exported = json.loads(metadata.read_text(encoding="utf-8"))
+    assert exported["settings"]["method"] == "center"
+    assert exported["settings"]["threshold"] is None
+
+
 @pytest.mark.parametrize("changes", [{"conf": 0.4}, {"imgsz": 1280}, {"device": "auto"}])
 def test_runner_reloads_for_changed_inference_settings(settings, factory, changes):
     runner = ParkingRunner(factory)
@@ -96,6 +111,8 @@ def test_reference_label_changes_do_not_change_prediction(settings, factory):
     ({"conf": 0}, "confidence"),
     ({"threshold": 1.1}, "Occupancy"),
     ({"threshold": float("nan")}, "Occupancy"),
+    ({"method": "invalid"}, "occupancy rule"),
+    ({"method": "center"}, "does not use a coverage threshold"),
     ({"imgsz": 0}, "positive integer"),
     ({"imgsz": 640.5}, "positive integer"),
     ({"device": ""}, "Choose a device"),

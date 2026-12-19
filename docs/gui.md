@@ -23,10 +23,10 @@ Tkinter/Tcl support must also be present in the Python installation.
    produced by the separate model work. The GUI requires a local weights file.
    To obtain the baseline on a fresh checkout, the documented INT-02 validation
    command can download it into `models/`.
-4. Configure **YOLO confidence** and **Space coverage**, each in
-   `(0, 1]`. They control different decisions: vehicle filtering and the amount
-   of a parking polygon covered by the union of detected vehicle boxes. Use the
-   sliders for quick changes or enter an exact number in their value fields.
+4. Configure **YOLO confidence** (default `0.15`) and choose an **Occupancy rule**.
+   `center` is the expanded-validation winner: a space is occupied when a vehicle
+   box center falls inside its polygon. `overlap` uses the **Space coverage**
+   threshold; this control is disabled for `center`.
 5. Set **inference size** (default `1920`) and **device** (`cpu` by default).
    `auto` lets Ultralytics select a device; a GPU index such as `0` requires
    suitable hardware and a compatible PyTorch installation.
@@ -68,15 +68,15 @@ when revisiting a tab.
 
 Click **Export prediction + JSON** and choose a PNG or JPEG output, preferably in
 `outputs/`. Saving `prediction.png` also writes `prediction.png.json`, containing
-input paths, model/settings, vehicle boxes, predictions, reference labels,
+input paths, model/settings (including the selected rule), vehicle boxes, predictions, reference labels,
 warnings, dimensions, and elapsed time. The input files cannot be overwritten.
 
 Editing any input or parameter clears the old result and disables saving until
 the next successful run. Errors appear in a dialog and the status bar; controls
 are restored so the user can correct the input and retry.
 
-The detector is reused for matching weights/inference settings. A new image or
-coverage threshold can reuse it; changes to confidence, inference size, device,
+The detector is reused for matching weights/inference settings. A new image,
+occupancy rule, or coverage threshold can reuse it; changes to confidence, inference size, device,
 or the weights file invalidate that cache. The existing detection module and
 `predict(image)` contract are preserved for independent model improvements.
 

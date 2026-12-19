@@ -89,6 +89,13 @@ camera UFPR05, vreme înnorată, într-o singură zi de test.
 (5, 16, 20 și 32), iar `2013-04-14_10_50_05.jpg` are un loc ocupat
 marcat ca liber (29).
 
+Ca verificare suplimentară locală, am repetat calibrarea pe aceleași 18 imagini
+cu `imgsz=1920` și `conf=0.15`. A câștigat `overlap 0.15` (F1 `99,86%` pe
+validarea dominată de locuri ocupate). Pe cele 56 imagini de test UFPR05/Cloudy
+deja folosite în experimentul precedent, a obținut TP `345`, TN `1.868`, FP
+`19`, FN `8` și F1 `96,23%`. Acesta este un experiment local pe un test deja
+inspectat, nu testul pe trei camere de mai jos.
+
 ## Validare extinsă pe trei camere
 
 Manifestul [eval_expanded_validation.csv](../configs/eval_expanded_validation.csv)
@@ -117,14 +124,15 @@ Are 94,33% acuratețe pe validare și un timp mediu de predicție de aproximativ
 UFPR04 și 99,67% pentru UFPR05. Pe vreme înnorată este 95,20%, pe ploaie
 92,89%, iar pe vreme însorită 94,41%.
 
-GUI-ul pornește la `1920` și folosește regula de acoperire a poligonului.
-Scorul de 94,15% F1 folosește regula centrului și pragul de încredere `0.15`
-din benchmark.
+GUI-ul pornește cu `imgsz=1920`, `conf=0.15` și regula centrului, configurația
+selectată în acest benchmark. Regula de acoperire rămâne disponibilă pentru
+comparație. CLI-ul `main.py` păstrează regula de acoperire ca valoare implicită;
+pentru configurația selectată se folosește `--method center --conf 0.15
+--imgsz 1920 --device cpu --model models/yolo11n.pt`.
 
 PUCPR concentrează 666 dintre cele 682 de locuri ocupate ratate. În
 `PUCPR/Sunny/2012-11-20/2012-11-20_10_24_40.jpg`, regula centrului ratează
-77 de locuri ocupate. Pentru a confirma configurația, următoarea evaluare
-finală trebuie să folosească zile care lipsesc din ambele manifeste.
+77 de locuri ocupate. Testul de mai jos folosește zile care lipsesc din ambele manifeste.
 
 Pentru a reproduce calibrarea, folosește un director de ieșire nou și
 repetă comanda pentru fiecare pereche de dimensiune și încredere din tabel:
@@ -132,3 +140,57 @@ repetă comanda pentru fiecare pereche de dimensiune și încredere din tabel:
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.evaluate_dataset --dataset-root data/raw/PKLot/PKLot/PKLot --manifest configs/eval_expanded_validation.csv --calibrate --imgsz 1920 --conf 0.15 --output-dir outputs/eval_expanded_repro
 ```
+
+## Test pe zile noi din cele trei camere
+
+Manifestul [eval_expanded_final.csv](../configs/eval_expanded_final.csv) combină
+cele 216 imagini de validare de mai sus cu 72 imagini de test: câte opt cadre
+dintr-o zi nouă pentru fiecare combinație cameră–vreme. Generatorul folosește
+seed `42`, exclude zilele din validarea extinsă și din manifestul inițial și
+verifică înainte de inferență că fiecare cadru selectat are cel puțin 90% din
+locuri etichetate valid. Criteriul de calitate nu folosește predicțiile.
+
+Prima selecție automată a inclus `PUCPR/Sunny/2012-11-07`, unde aproape toate
+locurile din XML erau fără atributul `occupied`: 792 de observații au fost
+excluse pe testul inițial de 72 de imagini (F1 `92,57%` pe 3.240 de observații
+evaluate). După această verificare de calitate, generatorul a ales
+`PUCPR/Sunny/2012-10-27`. Restul celor opt zile au rămas identice. Raportăm
+ambele rulări pentru transparență; selecția revizuită a avut loc după prima
+rulare de test și nu trebuie prezentată ca un test complet neatins.
+
+Am repetat calibrarea cu același split de validare și manifestul combinat.
+Regula centrului a rămas câștigătoare, cu F1 `94,15%` pe 12.066 de observații
+evaluate și 30 excluse. `selection.json` a fixat greutățile, pragul de
+încredere `0.15`, dimensiunea `1920` și regula centrului pentru test.
+
+| Set de test revizuit | Imagini | Locuri evaluate | Excluse | TP | TN | FP | FN | Accuracy | Precision | Recall | F1 ocupat |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Trei camere, trei vremi, nouă zile | 72 | 4.028 | 4 | 1.078 | 2.788 | 0 | 162 | 95,98% | 100,00% | 86,94% | 93,01% |
+
+F1 pe cameră: PUCPR `87,33%`, UFPR04 `99,88%`, UFPR05 `99,09%`.
+F1 pe vreme: înnorat `99,01%`, ploaie `90,89%`, soare `97,25%`.
+Timpul mediu de predicție a fost `917 ms` pe imagine pe CPU, fără încărcarea
+modelului. Acesta este un timp observat pe sistemul de test, dependent de
+rezoluția imaginilor și de hardware.
+
+Toate cele 72 de perechi au fost procesate fără eroare. Cadrul
+`PUCPR/Rainy/2012-10-26/2012-10-26_19_30_05.jpg` a avut 58 de locuri ocupate
+prezise ca libere; el este un exemplu util pentru analiza ratărilor.
+Cele nouă zile nu surprind toată variația PKLot, iar cadrele aceleiași zile
+sunt corelate. Nu folosim acest rezultat pentru a pretinde generalizare la
+orice parcare sau cameră.
+
+Reproducere, din rădăcina proiectului, cu folderul ce conține `PUCPR`,
+`UFPR04` și `UFPR05`:
+
+```powershell
+$datasetRoot = 'D:\path\to\PKLot'
+.\.venv\Scripts\python.exe -m scripts.build_holdout_manifest --dataset-root $datasetRoot --output configs/eval_expanded_final.csv
+.\.venv\Scripts\python.exe -m scripts.evaluate_dataset --dataset-root $datasetRoot --manifest configs/eval_expanded_final.csv --calibrate --model models/yolo11n.pt --conf 0.15 --imgsz 1920 --device cpu --output-dir outputs/final_validation
+.\.venv\Scripts\python.exe -m scripts.evaluate_dataset --dataset-root $datasetRoot --manifest configs/eval_expanded_final.csv --final-test outputs/final_validation/selection.json --output-dir outputs/final_test
+```
+
+Rapoartele locale includ `summary.csv`, `per_image.csv`, `error_cases.csv`,
+`run.json` și `selection.json` pentru calibrare. Imaginile, greutățile și
+rapoartele generate rămân în afara Git; manifestul și rezultatele agregate
+sunt versionate aici.

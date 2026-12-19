@@ -8,7 +8,7 @@ from typing import Protocol
 import numpy as np
 
 from src.data.pklot_parser import parse_annotation
-from src.parking.occupancy import classify_spaces
+from src.parking.occupancy import classify_spaces, classify_spaces_by_center
 
 
 class Detector(Protocol):
@@ -78,13 +78,20 @@ def predict_occupancy(
     image: np.ndarray,
     spaces: list[dict],
     detector: Detector,
-    threshold: float = 0.15,
+    threshold: float | None = 0.15,
+    method: str = "overlap",
 ) -> tuple[list[tuple[int, int, int, int]], dict[str, bool]]:
     """Return (vehicle boxes, predicted occupancy) without reference labels."""
-    if not 0 < threshold <= 1:
-        _validate_image(image)
+    if method not in {"overlap", "center"}:
+        raise ValueError("method must be overlap or center")
+    if method == "overlap" and (threshold is None or not 0 < threshold <= 1):
         raise ValueError("threshold must be in (0, 1]")
+    if method == "center" and threshold is not None:
+        raise ValueError("center method does not use a threshold")
 
     vehicles = detect_vehicles(image, detector)
-    statuses = classify_spaces(image.shape[:2], spaces, vehicles, threshold=threshold)
+    if method == "center":
+        statuses = classify_spaces_by_center(image.shape[:2], spaces, vehicles)
+    else:
+        statuses = classify_spaces(image.shape[:2], spaces, vehicles, threshold=threshold)
     return vehicles, statuses

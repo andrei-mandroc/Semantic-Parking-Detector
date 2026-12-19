@@ -177,7 +177,8 @@ class ParkingApp:
         self.image_path = tk.StringVar()
         self.xml_path = tk.StringVar()
         self.model_path = tk.StringVar(value=str(PROJECT_ROOT / "models" / "yolo11n.pt"))
-        self.conf = tk.StringVar(value="0.25")
+        self.conf = tk.StringVar(value="0.15")
+        self.method = tk.StringVar(value="center")
         self.threshold = tk.StringVar(value="0.15")
         self.imgsz = tk.StringVar(value="1920")
         self.device = tk.StringVar(value="cpu")
@@ -190,8 +191,11 @@ class ParkingApp:
         self._build()
         self.root.bind("<Escape>", lambda event: self._toggle_focus() if self._focus_mode else None)
         self.root.bind("<F11>", lambda event: self._toggle_focus())
-        for variable in (self.image_path, self.xml_path, self.model_path, self.conf, self.threshold, self.imgsz, self.device):
+        for variable in (self.image_path, self.xml_path, self.model_path, self.conf, self.method,
+                         self.threshold, self.imgsz, self.device):
             variable.trace_add("write", self._inputs_changed)
+        self.method.trace_add("write", self._rule_changed)
+        self._rule_changed()
         self._poll_id = root.after(100, self._poll)
 
     def _build(self) -> None:
@@ -224,7 +228,17 @@ class ParkingApp:
         ctk.CTkFrame(sidebar, height=1, fg_color=BORDER).pack(fill="x", pady=(0, 10))
         ctk.CTkLabel(sidebar, text="02  /  DETECTION", height=18, font=("Segoe UI", 11, "bold"), text_color=MUTED).pack(anchor="w", pady=(0, 8))
         self._threshold_field(sidebar, "YOLO confidence", self.conf, "Filter uncertain vehicle detections")
-        self._threshold_field(sidebar, "Space coverage", self.threshold, "Overlap needed to mark a space occupied")
+        ctk.CTkLabel(sidebar, text="Occupancy rule", text_color=TEXT, font=("Segoe UI", 12)).pack(anchor="w")
+        rule_control = ctk.CTkComboBox(sidebar, variable=self.method, values=["center", "overlap"],
+                                       height=34, corner_radius=8, border_width=1, border_color=BORDER,
+                                       fg_color="#f8fafc", button_color=BORDER, button_hover_color="#cbd7df",
+                                       text_color=TEXT, font=("Segoe UI", 12))
+        rule_control.pack(fill="x", pady=(4, 8))
+        self._controls.append(rule_control)
+        self.coverage_controls = self._threshold_field(
+            sidebar, "Space coverage (overlap only)", self.threshold,
+            "Minimum fraction of a space covered by vehicle boxes",
+        )
         options = ctk.CTkFrame(sidebar, fg_color="transparent")
         options.pack(fill="x", pady=(0, 10))
         options.columnconfigure((0, 1), weight=1)
@@ -324,7 +338,8 @@ class ParkingApp:
         self._file_buttons.append((variable, button, placeholder))
         self._controls.append(button)
 
-    def _threshold_field(self, parent: tk.Misc, label: str, variable: tk.StringVar, hint: str) -> None:
+    def _threshold_field(self, parent: tk.Misc, label: str, variable: tk.StringVar,
+                         hint: str) -> tuple[ctk.CTkEntry, ctk.CTkSlider]:
         row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x")
         ctk.CTkLabel(row, text=label, text_color=TEXT, font=("Segoe UI", 12)).pack(side="left")
@@ -345,6 +360,12 @@ class ParkingApp:
 
         variable.trace_add("write", sync_slider)
         self._controls.extend((entry, slider))
+        return entry, slider
+
+    def _rule_changed(self, *args: object) -> None:
+        state = "normal" if self.method.get() == "overlap" and not self._busy else "disabled"
+        for control in self.coverage_controls:
+            control.configure(state=state)
 
     def _browse_image(self) -> None:
         path = filedialog.askopenfilename(
@@ -397,8 +418,10 @@ class ParkingApp:
                 Path(self.image_path.get().strip()).expanduser(),
                 Path(self.xml_path.get().strip()).expanduser(),
                 Path(self.model_path.get().strip()).expanduser(),
-                conf=float(self.conf.get()), threshold=float(self.threshold.get()),
+                conf=float(self.conf.get()),
+                threshold=float(self.threshold.get()) if self.method.get() == "overlap" else None,
                 imgsz=int(self.imgsz.get()), device=self.device.get().strip(),
+                method=self.method.get(),
             )
             settings.validate()
         except (ValueError, OSError) as error:
@@ -436,6 +459,7 @@ class ParkingApp:
             self.run_button.configure(state="normal", text="Run prediction   →")
             for control in self._controls:
                 control.configure(state="normal")
+            self._rule_changed()
             if kind == "success" and isinstance(payload, RunResult):
                 self._show_result(payload)
             else:
@@ -471,9 +495,11 @@ class ParkingApp:
             self.previews[name].set_image(image)
         self.save_button.configure(state="normal")
         self._populate_table()
+        rule = (f"overlap {result.settings.threshold:g}" if result.settings.method == "overlap"
+                else "center")
         self.status.set(
             f"Completed: {result.settings.image_path.name}  ·  {result.settings.model_path.name}"
-            f"  ·  conf {result.settings.conf:g} / coverage {result.settings.threshold:g}"
+            f"  ·  conf {result.settings.conf:g} / {rule}"
             f"  ·  {result.elapsed_ms:.0f} ms total  ·  Unknown XML labels are excluded from comparison."
         )
 
