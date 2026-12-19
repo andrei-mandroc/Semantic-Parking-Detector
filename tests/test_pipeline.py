@@ -152,6 +152,54 @@ def test_pipeline_uses_configurable_coverage_threshold(xml_path):
     assert stricter == {"1": False, "2": False}
 
 
+def test_pipeline_center_rule_uses_box_center_instead_of_coverage(xml_path):
+    spaces = load_parking_spaces((80, 120), xml_path=xml_path)
+    detector = Mock(spec=["predict"])
+    detector.predict.return_value = [(20, 10, 65, 31)]
+    image = np.zeros((80, 120, 3), np.uint8)
+
+    _, overlap = predict_occupancy(image, spaces, detector, threshold=0.1)
+    _, center = predict_occupancy(image, spaces, detector, threshold=None, method="center")
+
+    assert overlap == {"1": True, "2": True}
+    assert center == {"1": True, "2": False}
+
+
+def test_pipeline_rejects_threshold_for_center(xml_path):
+    spaces = load_parking_spaces((80, 120), xml_path=xml_path)
+    detector = Mock(spec=["predict"])
+
+    with pytest.raises(ValueError, match="does not use a threshold"):
+        predict_occupancy(np.zeros((80, 120, 3), np.uint8), spaces, detector,
+                          threshold=0.15, method="center")
+
+    detector.predict.assert_not_called()
+
+
+def test_cli_exposes_center_rule(xml_path, detector_factory, invoke_cli, capsys):
+    detector_factory.return_value.predict.return_value = [(20, 10, 65, 31)]
+
+    invoke_cli("--xml", str(xml_path), "--method", "center")
+
+    assert "occupied: 1 | free: 1" in capsys.readouterr().out
+
+
+def test_cli_rejects_coverage_threshold_with_center(xml_path, invoke_cli, detector_factory, capsys):
+    with pytest.raises(SystemExit) as error:
+        invoke_cli("--xml", str(xml_path), "--method", "center", "--threshold", "0.1")
+
+    assert error.value.code == 2
+    assert "applies only" in capsys.readouterr().err
+    detector_factory.assert_not_called()
+
+
+def test_cli_passes_inference_size_and_device(xml_path, invoke_cli, detector_factory):
+    invoke_cli("--xml", str(xml_path), "--method", "center", "--conf", "0.15",
+               "--imgsz", "1920", "--device", "cpu")
+
+    detector_factory.assert_called_once_with("yolo11n.pt", conf=0.15, imgsz=1920, device="cpu")
+
+
 def test_cli_preserves_default_empty_json_detection_mode(
     tmp_path, image_path, detector_factory, invoke_cli, capsys,
 ):

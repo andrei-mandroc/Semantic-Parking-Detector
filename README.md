@@ -9,7 +9,7 @@ The project uses a pretrained YOLO model for vehicle detection and computer visi
 
 The goal is to develop, improve, and evaluate parking occupancy detection algorithms using image processing and AI techniques.
 
-> **Project status:** INT-01 implemented; INT-02 validated on all 106 local training images. The application predicts parking occupancy using YOLO detections and PKLot XML or manual JSON geometry. A local visual review compares predictions with reference labels. Dataset evaluation and threshold calibration are separate next steps.
+> **Project status:** The detection pipeline, desktop GUI, visual review, dataset evaluation, and validation calibration are implemented. An expanded 216-image validation across three cameras and three weather conditions selected `yolo11n.pt`, `imgsz=1920`, `conf=0.15`, and the box-center occupancy rule (94.15% occupied-class F1 on validation). A 72-image, nine-day test measured 93.01% occupied-class F1 after a documented annotation-quality revision. See [evaluation results and limitations](docs/evaluation.md).
 
 ---
 
@@ -332,7 +332,10 @@ Available arguments:
 | `--xml` | Matching PKLot XML; geometry is used for prediction |
 | `--config` | Manual parking-space JSON; mutually exclusive with `--xml` |
 | `--conf` | YOLO confidence threshold in `(0, 1]` (default `0.25`) |
-| `--threshold` | Minimum polygon coverage ratio for occupied classification |
+| `--imgsz` | YOLO inference size; omit for the model default |
+| `--device` | YOLO device, for example `cpu` or `0` |
+| `--method` | `overlap` (default) or `center` occupancy rule |
+| `--threshold` | Minimum polygon coverage ratio for `overlap` (default `0.15`) |
 | `--output` | Output image path; defaults to `outputs/<image>_annotated.jpg` |
 
 The default occupancy threshold is `0.15` (15%); it is separate from YOLO's
@@ -373,7 +376,9 @@ real-run results, model comparison, and proposed improvements.
 ```
 
 Select an image, XML annotation, and local YOLO weights; configure confidence,
-occupancy threshold, inference size, and device; then click **Run prediction**.
+occupancy rule, inference size, and device; then click **Run prediction**.
+The GUI starts with the expanded-validation winner: `conf=0.15`, `imgsz=1920`,
+and the `center` rule. Select `overlap` to use the coverage threshold.
 The desktop app runs inference in the background and provides original,
 geometry, prediction, and reference tabs, preview zoom, a per-space comparison
 table, and full-resolution prediction/JSON export. Rounded panels, threshold
@@ -456,6 +461,17 @@ coverage < threshold   → FREE
 ```
 
 This is an initial geometric heuristic and must be evaluated and improved using the PKLot dataset.
+
+The `center` alternative marks a space occupied if the center of any detected
+vehicle box falls inside its polygon. It does not use a coverage threshold.
+The desktop GUI exposes both rules. The CLI defaults to `overlap` for existing
+commands; use `--method center` to run the selected rule. The expanded-validation
+score above applies only with its recorded model and detector settings, and is
+not a final test result.
+
+Run the expanded-validation configuration from the CLI with `--model models/yolo11n.pt
+--conf 0.15 --imgsz 1920 --device cpu --method center`, plus the matching
+`--image` and `--xml` arguments.
 
 `classify_spaces` keeps the original polygon-overlap baseline with a configurable
 threshold (default `0.15`). `coverage_scores` exposes each overlap ratio.
