@@ -155,6 +155,7 @@ opencv-python>=4.10,<5
 numpy>=1.26,<3
 ultralytics>=8.3,<9
 pytest>=8,<10
+customtkinter>=5.2.2,<6
 ```
 
 Ultralytics installs the required AI dependencies, including PyTorch.
@@ -191,42 +192,65 @@ GPU configuration is optional for the initial development stage.
 Semantic-Parking-Detector/
 │
 ├── configs/
-│   └── parking_spaces.json
+│   ├── parking_spaces.json
+│   ├── pklot_manifest.csv
+│   ├── eval_expanded_validation.csv
+│   └── eval_expanded_final.csv
 │
 ├── data/
 │   ├── raw/
 │   ├── processed/
 │   └── samples/
 │
+├── docs/
+│
 ├── models/
 │
 ├── outputs/
 │
 ├── scripts/
+│   ├── build_manifest.py
+│   ├── build_holdout_manifest.py
+│   ├── evaluate_dataset.py
+│   ├── validate_subset.py
 │   └── README.md
 │
 ├── src/
 │   ├── __init__.py
 │   │
 │   ├── data/
-│   │   └── __init__.py
+│   │   ├── manifest.py
+│   │   └── pklot_parser.py
 │   │
 │   ├── detection/
 │   │   ├── __init__.py
-│   │   └── yolo_detector.py
+│   │   ├── yolo_detector.py
+│   │   └── segmentation_detector.py
+│   │
+│   ├── evaluation/
+│   │   ├── evaluator.py
+│   │   └── metrics.py
 │   │
 │   ├── parking/
 │   │   ├── __init__.py
 │   │   └── occupancy.py
 │   │
+│   ├── gui.py
+│   ├── gui_runner.py
+│   ├── pipeline.py
 │   └── visualization/
 │       ├── __init__.py
-│       └── render.py
+│       ├── render.py
+│       └── review.py
 │
 ├── tests/
-│   └── test_occupancy.py
+│   ├── test_occupancy.py
+│   ├── test_pipeline.py
+│   ├── test_evaluate_dataset.py
+│   └── test_holdout_manifest.py
 │
 ├── main.py
+├── gui.py
 ├── requirements.txt
 ├── .gitignore
 └── README.md
@@ -236,21 +260,27 @@ Semantic-Parking-Detector/
 
 | Directory | Description |
 |---|---|
-| `configs/` | Parking-space configurations and polygon coordinates |
+| `configs/` | Parking-space geometry and versioned dataset manifests |
 | `data/raw/` | Original PKLot dataset |
 | `data/processed/` | Preprocessed images and annotations |
 | `data/samples/` | Sample images for local testing |
-| `models/` | Trained AI models and weights |
+| `docs/` | GUI, validation, and evaluation guides |
+| `models/` | Local pretrained or fine-tuned model weights |
 | `outputs/` | Generated images and detection results |
-| `scripts/` | Future training, preprocessing, and evaluation scripts |
+| `scripts/` | Dataset preparation, validation, evaluation, and experiment commands |
 | `src/data/` | Dataset loading and annotation parsing |
-| `src/detection/` | AI-based vehicle detection |
+| `src/detection/` | YOLO vehicle detection and optional instance-segmentation experiment |
+| `src/evaluation/` | Per-space metrics and dataset summaries |
 | `src/parking/` | Parking occupancy classification algorithms |
 | `src/visualization/` | Drawing detected vehicles and parking spaces |
 | `tests/` | Automated tests |
 | `main.py` | Application entry point |
+| `gui.py`, `src/gui.py`, `src/gui_runner.py` | Desktop app, controls, inference runner, and export |
+| `src/pipeline.py` | Shared prediction flow for CLI and GUI |
 
 Empty directories are preserved in Git through `.gitkeep` files.
+The tree lists the main files; `scripts/`, `src/`, and `tests/` contain additional
+experiment, visualization, and test modules.
 
 ---
 
@@ -340,6 +370,12 @@ Available arguments:
 
 The default occupancy threshold is `0.15` (15%); it is separate from YOLO's
 confidence threshold. The output path must differ from the input image.
+
+For the configuration selected by the three-camera validation, use a matching
+image/XML pair with `--model models/yolo11n.pt --conf 0.15 --imgsz 1920
+--device cpu --method center`. The `center` rule does not take `--threshold`.
+The CLI default remains `overlap` for existing commands; the GUI defaults to
+`center`. The selected model weights must be available locally.
 
 > Without configured parking polygons, the application performs vehicle detection only.
 
@@ -569,6 +605,38 @@ report records the seed. The current three-day subset has 180 valid pairs:
 files have no valid occupancy label; those labels cannot be used for evaluation.
 Keep the generated test split untouched during threshold selection.
 
+### Three-camera evaluation and held-out test
+
+The versioned `configs/eval_expanded_final.csv` combines 216 validation images
+with 72 test images across PUCPR, UFPR04, and UFPR05 under cloudy, rainy, and
+sunny conditions. Each test camera/weather group contributes eight images from
+one capture day absent from validation and the original three-day manifest.
+The dataset root must be the directory containing the three camera folders.
+
+```powershell
+$datasetRoot = 'D:\path\to\PKLot'
+.\.venv\Scripts\python.exe -m scripts.evaluate_dataset --dataset-root $datasetRoot --manifest configs/eval_expanded_final.csv --calibrate --model models/yolo11n.pt --conf 0.15 --imgsz 1920 --device cpu --output-dir outputs/final_validation
+.\.venv\Scripts\python.exe -m scripts.evaluate_dataset --dataset-root $datasetRoot --manifest configs/eval_expanded_final.csv --final-test outputs/final_validation/selection.json --output-dir outputs/final_test
+```
+
+Calibration selects the highest occupied-class micro F1 on validation, then
+locks the rule, detector settings, manifest hash, and model hash in
+`selection.json`. The final command evaluates the full test split with those
+settings. It writes per-image results, summary metrics by camera and weather,
+error cases, and run metadata under `outputs/`.
+
+| Split | Images | Evaluated spaces | Excluded labels | Occupied F1 |
+|---|---:|---:|---:|---:|
+| Validation | 216 | 12,066 | 30 | 94.15% |
+| Held-out test | 72 | 4,028 | 4 | 93.01% |
+
+The winning configuration was `yolo11n.pt`, `conf=0.15`, `imgsz=1920`, and
+`center`. On test it recorded TP 1,078, TN 2,788, FP 0, and FN 162; the
+largest concentration of missed occupied spaces was in PUCPR rainy images.
+The test-day selection was revised once after an annotation-quality check
+found many missing labels in the first selection. Both runs and the limits of
+these results are documented in [the evaluation guide](docs/evaluation.md).
+
 ---
 
 ## 10. Running Tests
@@ -595,7 +663,13 @@ Run the INT-01 integration tests:
 
 These tests use a simulated detector with real XML/JSON loading, geometry
 classification, rendering, and image saving. They require no downloaded weights
-or GPU. Real-model validation on 10–20 PKLot images belongs to INT-02.
+or GPU. The separate INT-02 real-model validation processed the fixed 20-image
+sample and all 106 images in the original training subset.
+
+The current suite also covers the GUI runner, rule selection, manifests,
+calibration, and final-test isolation. The latest full local run passed
+235 tests. Dataset and real-model experiments are documented separately in
+[the evaluation guide](docs/evaluation.md).
 
 Additional unit tests should be implemented as the project evolves.
 
@@ -633,6 +707,11 @@ summary = summarize_evaluations([first_image])
 ---
 
 ## 11. Development Roadmap
+
+The MVP, GUI, dataset evaluation, rule comparison, and three-camera test are
+implemented. The items below describe the project phases and possible further
+experiments; fine-tuning, mask-based occupancy, and temporal filtering are not
+part of the measured pipeline.
 
 ### Phase 1 — Project Setup
 
